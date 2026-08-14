@@ -1,0 +1,29 @@
+{
+  "name": "dsh-translate-pro",
+  "version": "0.1.0",
+  "description": "专业翻译：支持术语一致、专业领域选择与语气调整，附带术语对照表",
+  "type": "module",
+  "main": "index.js",
+  "files": ["index.js", "cordis.patch.yml"],
+  "scripts": {
+    "build": "tsc",
+    "prepare": "tsc"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "dependencies": {},
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*",
+    "@deepseek-ai/dsh-tools": "*"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "*",
+    "@deepseek-ai/dsh-tools": "*",
+    "typescript": "^5.5.0"
+  },
+  "keywords": ["dsh-plugin", "translation", "i18n", "translator"],
+  "license": "MIT"
+}
