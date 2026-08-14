@@ -1,5 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
 
 export const name = 'translate-pro'
 export const inject = ['tools', 'llm']
@@ -101,6 +102,26 @@ function formatTranslation(value: any): string {
   return `${translation}${glossaryText}`
 }
 
+async function callLlm(ctx: Context, exec: any, systemPrompt: string, userText: string): Promise<string> {
+  const provider = exec.agent?.options?.provider
+  const model = exec.agent?.options?.model
+  if (!provider || !model) throw new Error('无法获取当前模型配置（provider/model）')
+
+  const messages = [
+    createUserMessage({
+      content: [{ type: 'text', text: userText }],
+      source: { kind: 'plugin', plugin: 'dsh-translate-pro' },
+    }),
+  ]
+
+  const stream = ctx.llm.stream({ provider, model, messages, system: systemPrompt })
+  let result = ''
+  for await (const chunk of stream) {
+    if (chunk.type === 'text-delta' && chunk.text) result += chunk.text
+  }
+  return result.trim()
+}
+
 export function apply(ctx: Context) {
   ctx.tools.register(defineTool({
     name: 'translate_pro',
@@ -115,9 +136,10 @@ export function apply(ctx: Context) {
     output: {
       schema: {
         type: 'object',
+        additionalProperties: true,
         properties: {
           translation: { type: 'string' },
-          glossary: { type: 'array', items: { type: 'object' } },
+          glossary: { type: 'array', items: { type: 'object', additionalProperties: true } },
           source_lang: { type: 'string' },
           target_lang: { type: 'string' },
           domain: { type: 'string' },
@@ -126,26 +148,20 @@ export function apply(ctx: Context) {
       },
       render: (_a, v) => [{ type: 'text', text: formatTranslation(v) }],
     },
-    async execute(args) {
+    async execute(args, exec) {
       const text = toStr(args.text, '').trim()
       if (!text) throw new Error('text 不能为空')
       const targetLang = toStr(args.target_lang, '').trim()
       if (!targetLang) throw new Error('target_lang 不能为空')
 
       const sourceLang = toStr(args.source_lang, 'auto').trim() || 'auto'
-      const domain = (DOMAINS as readonly string[]).includes(args.domain) ? args.domain : 'general'
-      const tone = (TONES as readonly string[]).includes(args.tone) ? args.tone : 'neutral'
+      const domain = (DOMAINS as readonly string[]).includes(String(args.domain)) ? String(args.domain) : 'general'
+      const tone = (TONES as readonly string[]).includes(String(args.tone)) ? String(args.tone) : 'neutral'
 
-      const messages = [
-        { role: 'system' as const, content: buildSystemPrompt(sourceLang, targetLang, domain, tone) },
-        { role: 'user' as const, content: `待翻译文本：\n${text}` },
-      ]
+      const systemPrompt = buildSystemPrompt(sourceLang, targetLang, domain, tone)
+      const userText = `待翻译文本：\n${text}`
 
-      const stream = await ctx.llm.chat({ messages })
-      let raw = ''
-      for await (const chunk of stream) {
-        if (chunk.content) raw += chunk.content
-      }
+      const raw = await callLlm(ctx, exec, systemPrompt, userText)
 
       const parsed = extractJson(raw)
       return {
